@@ -29,7 +29,7 @@
            (max-code 0)
            (void-char (make-instance 'char-metrics :code -1 :name "VoidChar" :index 0 
                                      :width 0 :bbox #(0 0 0 0) :spacing 0))
-           encoding-vector pdf-widths)
+           encoding-vector pdf-widths extra-codes)
 
       (setf (gethash "VoidCharacter" characters) void-char)
 
@@ -65,6 +65,36 @@
                 (vector-push-extend code (cid-widths font-metrics))
                 (vector-push-extend (vector (round (* 1000 (width char-metrics))))
                                     (cid-widths font-metrics)))))))
+
+      ;; The loop above walks glyphs and asks each one which code point it maps
+      ;; from.  When several code points share a glyph -- a Kangxi radical and
+      ;; the corresponding ideograph (U+2F47 and U+65E5), U+2003 and U+3000, ...
+      ;; -- zpb-ttf reports only one of them and the others are left with no
+      ;; entry in c2g (so they render as .notdef), no /W entry, and no metrics
+      ;; reachable through ENCODING-VECTOR (so GET-CHAR-WIDTH returns 0).
+      ;; Radicals are precisely the most common kanji, so this is not a corner
+      ;; case: measured against YuMincho, 36 of the 60 most frequent kanji were
+      ;; affected.  Walk the cmap forwards to pick up what the reverse walk missed.
+      (loop for code from 0 to #xfffe
+            for char = (code-char code)
+            when (and (char= (aref (c2g font-metrics) (* 2 code)) #\Null)
+                      (char= (aref (c2g font-metrics) (+ (* 2 code) 1)) #\Null)
+                      (zpb-ttf:glyph-exists-p char loader))
+              do (let* ((g (zpb-ttf:find-glyph char loader))
+                        (gid (zpb-ttf:font-index g))
+                        (char-metrics (and (plusp gid)
+                                           (gethash (zpb-ttf:postscript-name g) characters))))
+                   (when char-metrics
+                     (when (> code max-code) (setf max-code code))
+                     (when (< code min-code) (setf min-code code))
+                     (setf (aref (c2g font-metrics) (* 2 code))
+                           (code-char (ldb (byte 8 8) gid))
+                           (aref (c2g font-metrics) (+ (* 2 code) 1))
+                           (code-char (ldb (byte 8 0) gid)))
+                     (vector-push-extend code (cid-widths font-metrics))
+                     (vector-push-extend (vector (round (* 1000 (width char-metrics))))
+                                         (cid-widths font-metrics))
+                     (push (cons code char-metrics) extra-codes))))
 
       (flet ((register-kern-pair (name1 name2 dx dy)
                (let* ((char1 (gethash name1 characters))
@@ -102,6 +132,13 @@
             (when (<= min-code code max-code)
               (setf (aref encoding-vector code) char-metrics
                     (aref pdf-widths code) (round (* 1000 (width char-metrics))))))
+      ;; Code points recovered by the forward cmap walk cannot be reached by the
+      ;; loop above: it indexes by (CODE CHAR-METRICS), which holds only the one
+      ;; code point zpb-ttf reported for that glyph.
+      (loop for (code . char-metrics) in extra-codes
+            when (<= min-code code max-code)
+              do (setf (aref encoding-vector code) char-metrics
+                       (aref pdf-widths code) (round (* 1000 (width char-metrics)))))
       (setf (min-code font-metrics) min-code
             (max-code font-metrics) max-code
             (encoding-vector font-metrics) encoding-vector
