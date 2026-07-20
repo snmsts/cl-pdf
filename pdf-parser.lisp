@@ -105,8 +105,9 @@
   (and (<= #x21 (char-code char) #x7E)
        (not (find char "%()<>[]{}/#"))))
 
-(defun extended-ascii-p (char)
-  (<= 128 (char-code char) 253))
+;;; EXTENDED-ASCII-P now lives in font-metrics.lisp, next to WHITESPACE-P:
+;;; pdf.lisp needs it, and pdf.lisp is a :cl-pdf component while this file is
+;;; not.  :cl-pdf-parser depends on :cl-pdf, so it is still available here.
 
 ;;; Skipping characters
 
