@@ -84,6 +84,13 @@
 (defun whitespace-p (char)
   (or (char= char #\Space) (char= char #\Tab)))
 
+;; Used together with WHITESPACE-P by WRITE-OBJECT to escape PDF name objects
+;; (pdf.lisp).  It used to live in pdf-parser.lisp, which belongs to the
+;; separate :cl-pdf-parser system, so writing any document from a plain
+;; (asdf:load-system :cl-pdf) signalled an undefined function.
+(defun extended-ascii-p (char)
+  (<= 128 (char-code char) 253))
+
 (defun get-afm-string (line start)
   (declare (type string line))
   (let* ((length (length line))
